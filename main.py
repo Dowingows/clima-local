@@ -1,5 +1,4 @@
 import requests
-import json
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
 
@@ -10,10 +9,13 @@ DEFAULT_LAT = -7.23
 DEFAULT_LON = -39.31
 
 # =========================
-# TOOL (EXECUÇÃO CONTROLADA)
+# TOOL (API REAL)
 # =========================
 def get_weather():
-    url = f"https://api.open-meteo.com/v1/forecast?latitude={DEFAULT_LAT}&longitude={DEFAULT_LON}&current_weather=true"
+    url = (
+        f"https://api.open-meteo.com/v1/forecast"
+        f"?latitude={DEFAULT_LAT}&longitude={DEFAULT_LON}&current_weather=true"
+    )
     data = requests.get(url).json()
     return data.get("current_weather", {})
 
@@ -26,48 +28,55 @@ def call_llm(prompt):
         "prompt": prompt,
         "stream": False
     })
-    return r.json()["response"]
+    return r.json()["response"].strip()
 
 # =========================
-# 1. DECISOR (SEM JSON, SEM STRESS PRO PHI-3)
+# DECISOR (SEM LLM EM TOOL CALL)
 # =========================
-def needs_weather(user_input):
-    prompt = f"""
-Responda APENAS com SIM ou NAO.
-
-O usuário precisa de dados de clima para tomar decisão?
-
-Usuário: {user_input}
-"""
-    response = call_llm(prompt).strip().lower()
-    return "sim" in response
+def needs_weather(user_input: str) -> bool:
+    keywords = [
+        "calor", "frio", "temperatura", "clima",
+        "chuva", "tempo", "ventilador", "sol"
+    ]
+    return any(k in user_input.lower() for k in keywords)
 
 # =========================
-# 2. RESPONDEDOR FINAL
+# INTERPRETADOR FINAL (LLM)
 # =========================
 def respond(user_input, weather):
     prompt = f"""
 Você é um assistente direto.
 
-Use os dados de clima abaixo para responder.
-
-Regras:
-- máximo 3 frases
-- seja direto
+REGRAS:
+- responda em até 3 frases
+- não repita frases
+- seja objetivo
 - não mencione APIs
 
-Dados:
+DADOS DE CLIMA:
 {weather}
 
-Usuário:
+PERGUNTA:
 {user_input}
 """
-    return call_llm(prompt).strip()
+    response = call_llm(prompt)
+
+    # remove duplicação simples
+    parts = response.split(". ")
+    seen = set()
+    clean = []
+
+    for p in parts:
+        if p not in seen:
+            seen.add(p)
+            clean.append(p)
+
+    return ". ".join(clean).strip()
 
 # =========================
-# ORQUESTRADOR (MCP SIMPLIFICADO E ESTÁVEL)
+# ORQUESTRADOR (MCP SIMPLES)
 # =========================
-def run(user_input):
+def run(user_input: str):
     print("\n--- DECISÃO ---")
 
     if needs_weather(user_input):
@@ -77,17 +86,17 @@ def run(user_input):
         print("Resultado:", weather)
 
         print("\n--- RESPOSTA FINAL ---")
-        final = respond(user_input, weather)
-
-        print(final)
-        return final
+        return respond(user_input, weather)
 
     else:
-        print("\n--- RESPOSTA DIRETA ---")
+        print("Sem tool")
+
         return call_llm(user_input)
 
 # =========================
-# TESTE
+# EXECUÇÃO
 # =========================
 if __name__ == "__main__":
-    print(run("Está calor agora? Devo ligar o ventilador?"))
+    result = run("Está calor agora? Devo ligar o ventilador?")
+    print("\n=== OUTPUT ===")
+    print(result)

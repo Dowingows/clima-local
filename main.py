@@ -9,18 +9,18 @@ DEFAULT_LAT = -7.23
 DEFAULT_LON = -39.31
 
 # =========================
-# TOOL (API REAL)
+# TOOL REAL
 # =========================
 def get_weather():
     url = (
-        f"https://api.open-meteo.com/v1/forecast"
+        "https://api.open-meteo.com/v1/forecast"
         f"?latitude={DEFAULT_LAT}&longitude={DEFAULT_LON}&current_weather=true"
     )
     data = requests.get(url).json()
     return data.get("current_weather", {})
 
 # =========================
-# OLLAMA CALL
+# CALL OLLAMA
 # =========================
 def call_llm(prompt):
     r = requests.post(OLLAMA_URL, json={
@@ -31,52 +31,81 @@ def call_llm(prompt):
     return r.json()["response"].strip()
 
 # =========================
-# DECISOR (SEM LLM EM TOOL CALL)
+# LIMPEZA DE RESPOSTA (ANTI DRIFT)
 # =========================
-def needs_weather(user_input: str) -> bool:
-    keywords = [
-        "calor", "frio", "temperatura", "clima",
-        "chuva", "tempo", "ventilador", "sol"
+def clean_output(text):
+    blacklist = [
+        "Questão de Nível",
+        "REGRAS ADDITIONAIS",
+        "Instrucción",
+        "Você é um assistente direto especializado",
+        "REGRAS",
+        "Assistant:"
     ]
-    return any(k in user_input.lower() for k in keywords)
+
+    for b in blacklist:
+        text = text.replace(b, "")
+
+    return text.strip()
 
 # =========================
-# INTERPRETADOR FINAL (LLM)
+# 🔧 NOVA REGRA OBJETIVA (CORREÇÃO PRINCIPAL)
+# =========================
+def ac_decision(weather):
+    temp = weather.get("temperature", 0)
+
+    # regra física simples e estável
+    if temp <= 23:
+        return "off"
+    elif temp >= 27:
+        return "on"
+    else:
+        return "optional"
+
+# =========================
+# RESPOSTA FINAL CONTROLADA (CORRIGIDA)
 # =========================
 def respond(user_input, weather):
+    temp = weather.get("temperature", 0)
+    decision = ac_decision(weather)
+
     prompt = f"""
-Você é um assistente direto.
+Responda de forma direta.
 
 REGRAS:
-- responda em até 3 frases
-- não repita frases
-- seja objetivo
-- não mencione APIs
+- máximo 2 frases
+- sem explicações longas
+- sem inventar regras de temperatura
 
-DADOS DE CLIMA:
-{weather}
+DADOS:
+Temperatura: {temp}°C
+Decisão do sistema: {decision}
 
 PERGUNTA:
 {user_input}
 """
-    response = call_llm(prompt)
 
-    # remove duplicação simples
-    parts = response.split(". ")
-    seen = set()
-    clean = []
+    raw = call_llm(prompt)
+    raw = clean_output(raw)
 
-    for p in parts:
-        if p not in seen:
-            seen.add(p)
-            clean.append(p)
-
-    return ". ".join(clean).strip()
+    # corte de segurança
+    sentences = raw.split(". ")
+    return ". ".join(sentences[:2]).strip()
 
 # =========================
-# ORQUESTRADOR (MCP SIMPLES)
+# DECISOR SIMPLES (MANTIDO)
 # =========================
-def run(user_input: str):
+def needs_weather(user_input: str) -> bool:
+    keywords = [
+        "calor", "frio", "clima", "temperatura",
+        "chuva", "tempo", "ventilador", "sol", "ar condicionado"
+    ]
+    return any(k in user_input.lower() for k in keywords)
+
+# =========================
+# ORQUESTRADOR (MCP SIMPLES E ESTÁVEL)
+# =========================
+def run(user_input):
     print("\n--- DECISÃO ---")
 
     if needs_weather(user_input):
@@ -86,17 +115,19 @@ def run(user_input: str):
         print("Resultado:", weather)
 
         print("\n--- RESPOSTA FINAL ---")
-        return respond(user_input, weather)
+        final = respond(user_input, weather)
+
+        print("\n=== OUTPUT ===")
+        print(final)
+        return final
 
     else:
         print("Sem tool")
-
         return call_llm(user_input)
 
 # =========================
 # EXECUÇÃO
 # =========================
 if __name__ == "__main__":
-    result = run("Está calor agora? Devo ligar o ventilador?")
-    print("\n=== OUTPUT ===")
-    print(result)
+    # run("Está frio agora? Devo desligar o ar condicionado?")
+    run("Está quente agora? Devo ligar o ventilador?")

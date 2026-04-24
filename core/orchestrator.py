@@ -19,27 +19,30 @@ PERGUNTA:
 """
 
 
-def find_tool(user_input: str) -> Tool | None:
-    for tool in TOOLS:
-        if tool.matches(user_input):
-            return tool
-    return None
+def find_tools(user_input: str) -> list[Tool]:
+    return [tool for tool in TOOLS if tool.matches(user_input)]
 
 
 def run(user_input: str) -> str:
-    tool = find_tool(user_input)
+    tools = find_tools(user_input)
 
-    if tool is None:
+    if not tools:
         return clean_output(call_llm(user_input))
 
-    print(f"[tool: {tool.name}]", flush=True)
-    data    = tool.execute(user_input)
-    context = tool.build_context(data)
-    extra   = tool.extra(data, user_input)
+    contexts = []
+    extras   = []
+
+    for tool in tools:
+        print(f"[tool: {tool.name}]", flush=True)
+        data = tool.execute(user_input)
+        contexts.append(tool.build_context(data))
+        extra = tool.extra(data, user_input)
+        if extra:
+            extras.append(extra)
 
     prompt = PROMPT_TEMPLATE.format(
-        context=context,
-        extra=extra,
+        context="\n".join(contexts),
+        extra="\n".join(extras),
         user_input=user_input,
     )
 

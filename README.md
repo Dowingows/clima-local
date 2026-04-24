@@ -74,8 +74,8 @@ Entrada do usuário
 ollama pull phi3
 
 # 2. Clone e instale dependências
-git clone https://github.com/domingosadj/myclaude.git
-cd myclaude
+git clone https://github.com/Dowingows/clima-local.git
+cd clima-local
 pip install requests
 
 # 3. Rode
